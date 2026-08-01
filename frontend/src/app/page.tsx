@@ -1,77 +1,141 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-type HealthStatus = {
-  status: string;
-  version: string;
-  services: Record<string, string>;
-} | null;
+import { useCallback, useEffect, useRef, useState } from "react";
+import ConversationList from "@/components/sidebar/ConversationList";
+import ChatWindow from "@/components/chat/ChatWindow";
+import InputBar from "@/components/chat/InputBar";
+import { deleteConversation, fetchConversations, fetchMessages, streamChat } from "@/lib/api";
+import type { Conversation, Message } from "@/types";
 
 export default function Home() {
-  const [health, setHealth] = useState<HealthStatus>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [streamingContent, setStreamingContent] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  // Stable ref so event handlers inside the stream closure always see the latest convId
+  const activeConvIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/backend/health")
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch(() => setError("Backend unreachable"));
+  const loadConversations = useCallback(async () => {
+    try {
+      setConversations(await fetchConversations());
+    } catch {
+      /* non-fatal */
+    }
   }, []);
 
+  const selectConversation = async (convId: string) => {
+    setActiveConvId(convId);
+    activeConvIdRef.current = convId;
+    setStreamingContent("");
+    try {
+      setMessages(await fetchMessages(convId));
+    } catch {
+      setMessages([]);
+    }
+  };
+
+  const handleNewChat = () => {
+    setActiveConvId(null);
+    activeConvIdRef.current = null;
+    setMessages([]);
+    setStreamingContent("");
+  };
+
+  const handleDelete = async (convId: string) => {
+    await deleteConversation(convId);
+    if (activeConvId === convId) handleNewChat();
+    await loadConversations();
+  };
+
+  const handleSend = async (text: string) => {
+    if (isStreaming) return;
+    setIsStreaming(true);
+    setStreamingContent("");
+
+    // Optimistic user message
+    const optimisticUserMsg: Message = {
+      id: crypto.randomUUID(),
+      conversation_id: activeConvIdRef.current ?? "",
+      role: "user",
+      content: text,
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticUserMsg]);
+
+    let accumulated = "";
+
+    try {
+      await streamChat(text, activeConvIdRef.current, {
+        onConversationId: (id) => {
+          setActiveConvId(id);
+          activeConvIdRef.current = id;
+          // Fix the optimistic message's conversation_id
+          setMessages((prev) =>
+            prev.map((m) => (m.id === optimisticUserMsg.id ? { ...m, conversation_id: id } : m))
+          );
+        },
+        onToken: (token) => {
+          accumulated += token;
+          setStreamingContent(accumulated);
+        },
+        onDone: () => {
+          // Promote streaming content into the messages array
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: crypto.randomUUID(),
+              conversation_id: activeConvIdRef.current ?? "",
+              role: "assistant",
+              content: accumulated,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+          setStreamingContent("");
+          loadConversations();
+        },
+        onError: (msg) => {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: crypto.randomUUID(),
+              conversation_id: activeConvIdRef.current ?? "",
+              role: "assistant",
+              content: `⚠️ ${msg}`,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+          setStreamingContent("");
+        },
+      });
+    } catch (err) {
+      console.error("Stream failed:", err);
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
+
   return (
-    <main className="min-h-screen flex items-center justify-center bg-zinc-950 text-zinc-100 p-8">
-      <div className="max-w-md w-full space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Mission OS</h1>
-          <p className="text-zinc-400 text-sm mt-1">Operation Australia 2027</p>
-        </div>
-
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 space-y-2">
-          <p className="text-xs font-mono text-zinc-500 uppercase tracking-wider">System Status</p>
-
-          {error && (
-            <div className="flex items-center gap-2 text-sm text-red-400">
-              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
-              {error}
-            </div>
-          )}
-
-          {health && (
-            <>
-              <div className="flex items-center gap-2 text-sm">
-                <span
-                  className={`w-2 h-2 rounded-full inline-block ${
-                    health.status === "ok" ? "bg-green-500" : "bg-yellow-500"
-                  }`}
-                />
-                <span className="text-zinc-300">
-                  Backend <span className="text-zinc-500 font-mono">v{health.version}</span>
-                </span>
-              </div>
-              {Object.entries(health.services).map(([name, status]) => (
-                <div key={name} className="flex items-center gap-2 text-sm pl-4">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full inline-block ${
-                      status === "ok" ? "bg-green-500" : "bg-red-500"
-                    }`}
-                  />
-                  <span className="text-zinc-400 capitalize">{name}</span>
-                  <span className="text-zinc-600 font-mono text-xs">{status}</span>
-                </div>
-              ))}
-            </>
-          )}
-
-          {!health && !error && (
-            <p className="text-sm text-zinc-500 animate-pulse">Connecting…</p>
-          )}
-        </div>
-
-        <p className="text-xs text-zinc-600 text-center">
-          Phase 0 — Foundation · Chat interface coming in Phase 1
-        </p>
+    <div className="flex h-screen bg-zinc-950 text-zinc-100 overflow-hidden">
+      <ConversationList
+        conversations={conversations}
+        activeId={activeConvId}
+        onSelect={selectConversation}
+        onNew={handleNewChat}
+        onDelete={handleDelete}
+      />
+      <div className="flex flex-col flex-1 min-w-0">
+        <ChatWindow
+          messages={messages}
+          streamingContent={streamingContent}
+          isStreaming={isStreaming}
+        />
+        <InputBar onSend={handleSend} disabled={isStreaming} />
       </div>
-    </main>
+    </div>
   );
 }
