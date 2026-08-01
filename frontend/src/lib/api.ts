@@ -19,7 +19,7 @@ export async function deleteConversation(convId: string): Promise<void> {
 }
 
 /**
- * Open a streaming chat request and call handlers for each SSE event.
+ * Open a streaming chat request via the Next.js Route Handler (avoids rewrite buffering).
  * Returns after the stream closes.
  */
 export async function streamChat(
@@ -32,7 +32,7 @@ export async function streamChat(
     onError: (msg: string) => void;
   }
 ): Promise<void> {
-  const res = await fetch(`${API}/chat/stream`, {
+  const res = await fetch("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, conversation_id: convId ?? undefined }),
