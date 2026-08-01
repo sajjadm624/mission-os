@@ -39,3 +39,4 @@ logs/
 
 # Database
 *.sql.bak
+package-lock.json
