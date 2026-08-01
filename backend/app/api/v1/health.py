@@ -1,6 +1,7 @@
+import sqlalchemy
 from fastapi import APIRouter
 
-from app.core.database import engine
+import app.core.database as db_module
 
 router = APIRouter()
 
@@ -9,8 +10,9 @@ router = APIRouter()
 async def health() -> dict:
     db_ok = False
     try:
-        async with engine.connect() as conn:
-            await conn.execute(__import__("sqlalchemy").text("SELECT 1"))
+        # Access engine through module to get the value set during lifespan, not the import-time None
+        async with db_module.engine.connect() as conn:
+            await conn.execute(sqlalchemy.text("SELECT 1"))
         db_ok = True
     except Exception:
         pass

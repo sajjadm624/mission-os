@@ -6,7 +6,8 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/backend/:path*",
-        destination: `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api/v1/:path*`,
+        // BACKEND_URL is container-to-container; falls back to localhost for local dev outside Docker
+        destination: `${process.env.BACKEND_URL ?? "http://localhost:8000"}/api/v1/:path*`,
       },
     ];
   },
