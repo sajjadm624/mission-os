@@ -99,15 +99,13 @@ class KnowledgeRepository:
         ]
 
     async def status(self, session: AsyncSession) -> dict:
-        files_row = await session.execute(text("SELECT COUNT(*) AS n FROM knowledge_files"))
-        chunks_row = await session.execute(
-            text("SELECT COUNT(*) AS n FROM knowledge_chunks WHERE embedding IS NOT NULL")
+        n_files = await session.scalar(text("SELECT COUNT(*) FROM knowledge_files"))
+        n_chunks = await session.scalar(
+            text("SELECT COUNT(*) FROM knowledge_chunks WHERE embedding IS NOT NULL")
         )
-        last_row = await session.execute(
-            text("SELECT MAX(last_indexed_at) AS t FROM knowledge_files")
-        )
+        last_at = await session.scalar(text("SELECT MAX(last_indexed_at) FROM knowledge_files"))
         return {
-            "indexed_files": files_row.fetchone().n,
-            "indexed_chunks": chunks_row.fetchone().n,
-            "last_indexed_at": last_row.fetchone().t,
+            "indexed_files": int(n_files or 0),
+            "indexed_chunks": int(n_chunks or 0),
+            "last_indexed_at": last_at.isoformat() if last_at else None,
         }
