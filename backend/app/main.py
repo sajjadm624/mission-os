@@ -1,3 +1,4 @@
+import asyncio
 import structlog
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.api.v1.router import router as v1_router
 from app.core.database import create_db_pool
+from app.services.knowledge_service import KnowledgeService
 
 structlog.configure(
     wrapper_class=structlog.make_filtering_bound_logger(
@@ -21,6 +23,8 @@ async def lifespan(app: FastAPI):
     log.info("mission_os.startup", llm_model=settings.llm_model)
     await create_db_pool()
     log.info("mission_os.db_pool_ready")
+    # Index knowledge base on startup; skips unchanged files automatically
+    asyncio.create_task(KnowledgeService().index_all())
     yield
     log.info("mission_os.shutdown")
 
